@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+KVER_BRANCH="7.3"
+
+# 1) BORE 패치가 아직 안 들어있으면 다운로드 후 적용
+if ! grep -rq '^config SCHED_BORE$' init/ kernel/; then
+  wget -O 0001-bore-cachy.patch \
+    "https://raw.githubusercontent.com/CachyOS/kernel-patches/master/${KVER_BRANCH}/sched/0001-bore-cachy.patch"
+  patch -Np1 < 0001-bore-cachy.patch
+fi
+
+# 2) 기존 .config 제거 후 CachyOS 기본 데스크톱 설정 가져오기
+rm -f .config
+wget https://raw.githubusercontent.com/CachyOS/linux-cachyos/master/linux-cachyos/config -O .config
+
+# 3) CachyOS 최적화, 현재 CPU 네이티브 빌드, 1000Hz, 코어 수(8) 제한
+scripts/config -e CACHY
+scripts/config -d GENERIC_CPU -d MZEN4 -e X86_NATIVE_CPU
+scripts/config -d HZ_300 -e HZ_1000 --set-val HZ 1000
+scripts/config -d MAXSMP --set-val NR_CPUS 8
+
+# 4) BORE 스케줄러, sched-ext, LAVD용 BTF 디버그 활성화
+scripts/config -e SCHED_BORE -e SCHED_CLASS_EXT
+scripts/config -d DEBUG_INFO_NONE -e DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT -e DEBUG_INFO_BTF
+
+# 5) 멈췄을 때 스택 트레이스 덤프 및 안전 재부팅용 Magic SysRq
+scripts/config --enable CONFIG_MAGIC_SYSRQ
+scripts/config --set-val CONFIG_MAGIC_SYSRQ_DEFAULT_ENABLE 0x1
+
+# 6) 커널 스레드/드라이버 데드락(D 상태) 자동 감지 및 로그 출력
+scripts/config --enable CONFIG_LOCKUP_DETECTOR
+scripts/config --enable CONFIG_SOFTLOCKUP_DETECTOR
+scripts/config --enable CONFIG_HARDLOCKUP_DETECTOR
+scripts/config --enable CONFIG_DETECT_HUNG_TASK
+
+# 7) 강제 전원 차단 직전 커널 패닉/Oops 로그를 UEFI NVRAM에 보존
+scripts/config --enable CONFIG_PSTORE
+scripts/config --enable CONFIG_EFI_VARS_PSTORE
+scripts/config --disable CONFIG_EFI_VARS_PSTORE_DEFAULT_DISABLE
+
+# 8) Clang/LLVM 기준으로 설정 정리 및 컴파일
+make LLVM=1 olddefconfig
+make -j$(nproc) LLVM=1
+
+# 9) 모듈·커널 설치 및 GRUB 갱신
+sudo make -j$(nproc) INSTALL_MOD_STRIP=1 LLVM=1 modules_install
+sudo make LLVM=1 install
+sudo update-grub

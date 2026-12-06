@@ -1,0 +1,29 @@
+# CachyOS 기본 데스크톱 설정 가져오기
+wget -c https://raw.githubusercontent.com/CachyOS/linux-cachyos/master/linux-cachyos/config -O .config
+
+# CPU 맞춤 최적화 및 1000Hz 설정 적용
+scripts/config -e CACHYOS
+scripts/config -k --disable CONFIG_GENERIC_CPU
+scripts/config -k --enable CONFIG_MSKYLAKE
+scripts/config -d HZ_300 -e HZ_1000 --set-val HZ 1000
+scripts/config --set-val NR_CPUS 8
+
+# BORE 스케줄러 및 LAVD용 BTF 디버그 활성화
+scripts/config -e SCHED_BORE -e SCHED_CLASS_EXT -e DEBUG_INFO_BTF
+
+# 1) 멈췄을 때 스택 트레이스 덤프 및 안전 재부팅용 Magic SysRq
+scripts/config --enable CONFIG_MAGIC_SYSRQ
+scripts/config --set-val CONFIG_MAGIC_SYSRQ_DEFAULT_ENABLE 0x1
+
+# 2) 커널 스레드/드라이버 데드락(D 상태) 자동 감지 및 로그 출력
+scripts/config --enable CONFIG_LOCKUP_DETECTOR
+scripts/config --enable CONFIG_SOFTLOCKUP_DETECTOR
+scripts/config --enable CONFIG_HARDLOCKUP_DETECTOR
+scripts/config --enable CONFIG_DETECT_HUNG_TASK
+
+# 3) 강제 전원 차단 직전 커널 패닉/Oops 로그를 UEFI NVRAM에 보존
+scripts/config --enable CONFIG_PSTORE
+scripts/config --enable CONFIG_EFI_PSTORE
+
+# 설정 파일 자동 정리
+make olddefconfig
